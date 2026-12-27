@@ -46,15 +46,21 @@ export const probe = async (filePath: string): Promise<VideoMeta> => {
     "-select_streams",
     "v:0",
     "-show_entries",
-    "stream=width,height,r_frame_rate:format=duration",
+    "stream=width,height,r_frame_rate,avg_frame_rate:format=duration",
     "-of",
     "json",
     filePath,
   ]);
   const data = JSON.parse(stdout);
   const stream = data.streams?.[0] ?? {};
-  const [num, den] = String(stream.r_frame_rate ?? "0/1").split("/");
-  const fps = Number(den) ? Number(num) / Number(den) : 0;
+  const parseRate = (value: unknown) => {
+    const [num, den] = String(value ?? "0/1").split("/");
+    return Number(den) ? Number(num) / Number(den) : 0;
+  };
+  // r_frame_rate is often the 90000 MPEG timebase for VFR sources; prefer the
+  // real average rate when the base rate is implausible.
+  const base = parseRate(stream.r_frame_rate);
+  const fps = base > 0 && base <= 240 ? base : parseRate(stream.avg_frame_rate);
   const stat = await fs.stat(filePath);
   return {
     name: path.basename(filePath),
